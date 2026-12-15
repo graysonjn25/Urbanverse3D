@@ -171,6 +171,15 @@ export function landUseEntropy(counts: Record<string, number>): number {
   return total ? -values.reduce((sum,v)=>{const p=v/total;return sum+p*Math.log(p);},0) : 0;
 }
 
+export interface LandUseMixCell { bbox:[number,number,number,number]; counts:Record<string,number>; entropy:number; total:number }
+/** Shannon land-use class mix by regular metric cells, assigning mapped polygon centroids. */
+export function landUseMixGrid(areas:{centroid:LonLat;category:string}[],bbox:[number,number,number,number],cellSizeM=250):LandUseMixCell[]{
+  const [w,s,e,n]=bbox,mid=(s+n)/2,dLat=cellSizeM/((R*Math.PI)/180),dLon=cellSizeM/((R*Math.cos(toRad(mid))*Math.PI)/180),cols=Math.max(1,Math.ceil((e-w)/dLon)),rows=Math.max(1,Math.ceil((n-s)/dLat));
+  if(cols*rows>40000)throw new Error("Land-use grid too large; increase cell size");
+  const counts=new Map<number,Record<string,number>>();for(const a of areas){const [lon,lat]=a.centroid;if(lon<w||lon>=e||lat<s||lat>=n)continue;const x=Math.floor((lon-w)/dLon),y=Math.floor((lat-s)/dLat),i=y*cols+x,c=counts.get(i)??{};c[a.category]=(c[a.category]??0)+1;counts.set(i,c);}
+  return [...counts].map(([i,c])=>{const x=i%cols,y=Math.floor(i/cols);return {bbox:[w+x*dLon,s+y*dLat,Math.min(e,w+(x+1)*dLon),Math.min(n,s+(y+1)*dLat)] as [number,number,number,number],counts:c,entropy:landUseEntropy(c),total:Object.values(c).reduce((a,b)=>a+b,0)};});
+}
+
 export function blockAreaStats(areasM2: number[]): { count:number; meanM2:number; medianM2:number; minM2:number; maxM2:number } {
   const v=areasM2.filter(a=>Number.isFinite(a)&&a>0).sort((a,b)=>a-b);
   if(!v.length)return {count:0,meanM2:0,medianM2:0,minM2:0,maxM2:0};

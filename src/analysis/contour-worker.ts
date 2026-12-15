@@ -1,0 +1,5 @@
+import type { Grid, ContourLine } from "./contours";
+export function calculateContoursInWorker(grid:Grid,interval:number):Promise<ContourLine[]>{
+  return new Promise((resolve,reject)=>{const worker=new Worker(new URL("../workers/contours.worker.ts",import.meta.url),{type:"module"});worker.onmessage=(e:MessageEvent<{ok:boolean;lines?:ContourLine[];error?:string}>)=>{worker.terminate();e.data.ok?resolve(e.data.lines??[]):reject(new Error(e.data.error??"Contour worker failed"));};worker.onerror=e=>{worker.terminate();reject(new Error(e.message||"Contour worker failed"));};worker.postMessage({grid,interval});});
+}
+export function calculateSlopeInWorker(grid:Grid):Promise<Grid>{return new Promise((resolve,reject)=>{const worker=new Worker(new URL("../workers/contours.worker.ts",import.meta.url),{type:"module"});worker.onmessage=(e:MessageEvent<{ok:boolean;grid?:Grid;error?:string}>)=>{worker.terminate();e.data.ok&&e.data.grid?resolve(e.data.grid):reject(new Error(e.data.error??"Slope worker failed"));};worker.onerror=e=>{worker.terminate();reject(new Error(e.message||"Slope worker failed"));};worker.postMessage({grid,interval:1,operation:"slope"});});}

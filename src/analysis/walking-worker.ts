@@ -1,0 +1,3 @@
+import type { WalkGraph, WalkNode } from "./network";
+export interface ReachArea {minutes:number;ring:[number,number][];reachableNodes:number}
+export function walkingReachInWorker(graph:WalkGraph,nodes:WalkNode[],start:string):Promise<ReachArea[]>{return new Promise((resolve,reject)=>{const worker=new Worker(new URL("../workers/walking.worker.ts",import.meta.url),{type:"module"});worker.onmessage=(e:MessageEvent<{ok:boolean;result?:ReachArea[];error?:string}>)=>{worker.terminate();e.data.ok?resolve(e.data.result??[]):reject(new Error(e.data.error??"Walking analysis failed"));};worker.onerror=e=>{worker.terminate();reject(new Error(e.message||"Walking analysis failed"));};worker.postMessage({graph,nodes,start});});}

@@ -8,8 +8,10 @@ import { fetchAreaElements, searchPois } from "./data/overpass";
 import { parseOverpass } from "./data/osm";
 import { areaToDxf, areaToSvg, type AreaData, type MapKind } from "./analysis/areaExport";
 import { parseProject, saveProject, type UrbanverseProject } from "./analysis/project";
-import { formatArea, polygonArea, type LonLat } from "./lib/geo";
+import { areaSelectionMetrics, formatArea, polygonArea, ringCentroid, type LonLat } from "./lib/geo";
+import { cacheSite, getCachedSite, siteHash } from "./data/site-cache";
 import { TopBar } from "./components/TopBar";
+import { Studio } from "./components/Studio";
 import { ExplorePanel } from "./components/ExplorePanel";
 import { PlanPanel } from "./components/PlanPanel";
 import { Inspector } from "./components/Inspector";
@@ -24,7 +26,7 @@ export default function App() {
   const [engine, setEngine] = useState<CityEngine | null>(null);
   const config = useMemo(loadConfig, []);
   const [city, setCity] = useState(defaultCity);
-  const [mode, setMode] = useState<"explore" | "plan">("explore");
+  const [mode, setMode] = useState<"explore" | "plan" | "studio">("explore");
   const [panelOpen, setPanelOpen] = useState(!isMobile());
 
   const [status, setStatus] = useState<EngineStatus>({ osm: "idle", photoreal: "off", terrain: "ellipsoid", ionBuildings: "off" });
@@ -32,6 +34,8 @@ export default function App() {
   const [areaSelection, setAreaSelection] = useState<{ ring: LonLat[]; bbox: [number, number, number, number]; areaM2: number; perimeterM: number } | null>(null);
   const [areaData, setAreaData] = useState<AreaData | null>(null);
   const [areaLoad, setAreaLoad] = useState<{ buildings: number; roads: number; areas: number; pois: number; busy: boolean; error?: string } | null>(null);
+  const [studioArea, setStudioArea] = useState<AreaData | null>(null);
+  const [studioLoadState, setStudioLoadState] = useState<{busy:boolean;error?:string}|null>(null);
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [cursor, setCursor] = useState<{ lon: number; lat: number; h: number | null } | null>(null);
@@ -80,12 +84,17 @@ export default function App() {
       e.on("areaSelection", (a) => {
         if (!a) { setAreaSelection(null); setAreaLoad(null); setAreaData(null); return; }
         setAreaSelection(a); setAreaData(null); setAreaLoad({buildings:0,roads:0,areas:0,pois:0,busy:true});
-        void fetchAreaElements(config.overpassUrl,a.ring).then(elements => {
+        const task = async () => {
+          const key=siteHash(a.ring);
+          let elements=await getCachedSite(key);
+          if(!elements){const c=ringCentroid(a.ring);const buffered=a.ring.map(([x,y])=>[c[0]+(x-c[0])*1.1,c[1]+(y-c[1])*1.1] as LonLat);elements=await fetchAreaElements(config.overpassUrl,buffered);await cacheSite(key,elements);}
           const parsed=parseOverpass({elements});
+          setStudioArea({...parsed,ring:a.ring});
           setAreaData({ ...parsed, ring: a.ring });
           const pois=elements.filter(el=>el.type==="node" && el.tags && ["amenity","shop","tourism","office","leisure","public_transport"].some(k=>el.tags?.[k])).length;
           setAreaLoad({buildings:parsed.buildings.length,roads:parsed.lines.filter(l=>l.kind==="road").length,areas:parsed.areas.length,pois,busy:false});
-        }).catch(err=>setAreaLoad({buildings:0,roads:0,areas:0,pois:0,busy:false,error:(err as Error).message}));
+        };
+        void task().catch(err=>setAreaLoad({buildings:0,roads:0,areas:0,pois:0,busy:false,error:(err as Error).message}));
       }),
       e.on("imageryError", (k) => {
         if (k === "satellite") setBaseMap("streets");
@@ -131,6 +140,15 @@ export default function App() {
     engine.showSearchPois(pois);
     return pois;
   }, [engine, config]);
+  const onStudioSite = useCallback(async (ring:LonLat[])=>{
+    const metrics=areaSelectionMetrics(ring); const sel={ring,bbox:metrics.bbox,areaM2:metrics.areaM2,perimeterM:metrics.perimeterM};
+    setAreaSelection(sel);setStudioLoadState({busy:true});
+    try {
+      const key=siteHash(ring);let elements=await getCachedSite(key);
+      if(!elements){const c=ringCentroid(ring);const buffered=ring.map(([x,y])=>[c[0]+(x-c[0])*1.1,c[1]+(y-c[1])*1.1] as LonLat);elements=await fetchAreaElements(config.overpassUrl,buffered);await cacheSite(key,elements);}
+      const parsed=parseOverpass({elements});const data={...parsed,ring};setStudioArea(data);setAreaData(data);setStudioLoadState({busy:false});
+    } catch(e) {setStudioLoadState({busy:false,error:(e as Error).message});throw e;}
+  },[config]);
 
   const onPick = (r: SearchResult) => {
     if (!engine) return;
@@ -196,15 +214,15 @@ export default function App() {
     if (!needArea()) return;
     download(areaToSvg(areaData!, kind, {}, `Urbanverse · ${city.name}`), "image/svg+xml", `urbanverse_${city.id}_${stamp()}_${kind}.svg`);
   };
-  const projectSnapshot = (): UrbanverseProject => ({ version:1,savedAt:new Date().toISOString(),name:`Urbanverse ${city.name}`,layers:layers ?? {},annotations,zones,selection:areaSelection });
-  const saveLocalProject = () => saveProject(projectSnapshot());
+  const projectSnapshot = (): UrbanverseProject => ({ version:2,savedAt:new Date().toISOString(),name:`Urbanverse ${city.name}`,layers:layers ?? {},annotations,zones,selection:areaSelection,studio:{site:areaSelection,theme:"figure-ground",overrides:{}} });
+  const saveLocalProject = () => { void saveProject(projectSnapshot()).catch(e=>setImageryNote(`Project save failed: ${(e as Error).message}`)); };
   const exportProject = () => { const blob=new Blob([JSON.stringify(projectSnapshot(),null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`urbanverse_${city.id}_project.json`;a.click();URL.revokeObjectURL(a.href); };
   const importProject = (file: File) => { void file.text().then(text=>{ const p=parseProject(text); for(const [key,value] of Object.entries(p.layers)) engine?.setLayer(key as LayerId,value); setLayers(p.layers as Record<LayerId,boolean>); setAnnotations(p.annotations as Annotation[]); setZones(p.zones as Zone[]); p.annotations.forEach(a=>engine?.addAnnotation(a as Omit<Annotation,"id"|"created">)); p.zones.forEach(z=>engine?.addZone(z as Omit<Zone,"id"|"created">)); }); };
 
   const searchSource = photoreal && config.googleMapsApiKey ? "Google Geocoding" : "OpenStreetMap Nominatim";
 
   return (
-    <div className={`app mode-${mode} ${panelOpen ? "panel-open" : ""} ${selection || measurement ? "has-inspector" : ""}`}>
+      <div className={`app mode-${mode} ${panelOpen ? "panel-open" : ""} ${selection || measurement ? "has-inspector" : ""}`}>
       <div ref={host} className="viewport" />
 
       <TopBar
@@ -212,13 +230,13 @@ export default function App() {
         onMode={(m) => {
           setMode(m);
           setPanelOpen(true);
-          if (m === "explore" && tool !== "select") onTool("select");
+          if ((m === "explore" || m === "studio") && tool !== "select") onTool("select");
         }}
         onSearch={onSearch} onSuggest={onSuggest} onSearchArea={onSearchArea} onPick={onPick} searchSource={searchSource}
         onSettings={() => setDialog("settings")} onAbout={() => setDialog("about")}
       />
 
-      <aside className="panel" aria-label={mode === "explore" ? "Explore" : "Plan"}>
+      {mode === "studio" ? <Studio area={studioArea} planSelection={areaSelection?.ring ?? null} loadState={studioLoadState} onBack={() => setMode("plan")} onLoadSite={onStudioSite} onSaveStudio={studio=>saveProject({...projectSnapshot(),studio})} /> : <aside className="panel" aria-label={mode === "explore" ? "Explore" : "Plan"}>
         <div className="panel-grip" onClick={() => setPanelOpen((o) => !o)} />
         <div className="panel-scroll">
           {mode === "explore" ? (
@@ -266,7 +284,7 @@ export default function App() {
             )
           )}
         </div>
-      </aside>
+      </aside>}
 
       <button className="panel-toggle" onClick={() => setPanelOpen((o) => !o)} aria-label="Toggle panel">
         {panelOpen ? "✕" : mode === "explore" ? "☰ Layers" : "☰ Plan"}
@@ -293,7 +311,7 @@ export default function App() {
       {imageryNote && (
         <div className="toast" role="status" onClick={() => setImageryNote(null)}>{imageryNote} <b>×</b></div>
       )}
-      {areaSelection && <div className="toast area-summary" role="status"><button className="close" onClick={() => {setAreaSelection(null);setAreaLoad(null);setAreaData(null);}} aria-label="Clear area selection">×</button><b>Selected area · Derived</b><div>{(areaSelection.areaM2 / 10_000).toFixed(2)} ha · {(areaSelection.perimeterM / 1000).toFixed(2)} km perimeter</div><small>Bounds: {areaSelection.bbox.map(n => n.toFixed(5)).join(", ")}</small>{areaLoad?.busy ? <div>Loading OSM selection…</div> : areaLoad?.error ? <div className="err">{areaLoad.error}</div> : areaLoad && <small>{areaLoad.buildings} buildings · {areaLoad.roads} roads · {areaLoad.areas} areas · {areaLoad.pois} POIs</small>}</div>}
+      {areaSelection && mode !== "studio" && <div className="toast area-summary" role="status"><button className="close" onClick={() => {setAreaSelection(null);setAreaLoad(null);setAreaData(null);}} aria-label="Clear area selection">×</button><b>Selected area · Derived</b><div>{(areaSelection.areaM2 / 10_000).toFixed(2)} ha · {(areaSelection.perimeterM / 1000).toFixed(2)} km perimeter</div><small>Bounds: {areaSelection.bbox.map(n => n.toFixed(5)).join(", ")}</small>{areaLoad?.busy ? <div>Loading OSM selection…</div> : areaLoad?.error ? <div className="err">{areaLoad.error}</div> : areaLoad && <small>{areaLoad.buildings} buildings · {areaLoad.roads} roads · {areaLoad.areas} areas · {areaLoad.pois} POIs</small>}</div>}
       <StatusBar status={status} cursor={cursor} />
 
       {dialog === "settings" && (

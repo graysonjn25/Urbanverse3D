@@ -11,11 +11,10 @@ Google Photorealistic 3D Tiles for textured, photogrammetric buildings.
 
 ## Quick start (Windows, macOS, Linux)
 
-Requirements: **Node.js 20+** (22 recommended).
+Requirements: **Node.js 20+** (22 recommended). In this workspace, dependencies are already provisioned locally. Do not run `npm ci` or `npm install`; start the existing environment with `npm run dev`.
 
 ```bash
 cd Urbanverse
-npm install
 npm run dev          # http://localhost:5173
 ```
 
@@ -80,6 +79,9 @@ Photoreal mode is **off by default** and asks for confirmation before the first 
 - Tools: distance, area/perimeter, height difference, planning notes, illustrative zone drawing.
 - Export notes + zones as **GeoJSON**. Saved per device (localStorage).
 - Select-area polygon sketch with derived area, perimeter, bounds and clipped OSM feature loading; basic GeoJSON/DXF and SVG export foundations; local JSON project saves; analysis helpers include Nolli tag classification, UTM projection, walking-network travel times and DEM contour segments.
+
+### Studio
+- Map Studio workspace with a step rail, coordinate polygon or radius site entry, buffered OSM loading and IndexedDB cache, current Plan selection reuse, editable SVG layers, 150/300 dpi PNG, print setup, multi-map sheets, presets, project save/restore and JSON import/export. OBJ and GLB export known-height massing footprints. Terrarium contours use a multi-tile mosaic (up to 16 tiles; ~30 m source resolution). Walking reach envelopes run in a worker at an assumed 4.8 km/h and are labelled as buffered convex-hull approximations. Studio exports OSM site features and contours to GeoJSON and contour lines/labels to DXF. **Studio is incomplete**: slope, shadow and axonometric analysis, Nolli overrides, rectangle drawing, complete per-layer controls, and some map themes still need work; see `URBANVERSE-STATUS.md`.
 
 ### Massing & storey layers (default style)
 - Buildings with known floors are drawn as stacked storey slabs (3.0 m floor-to-floor, assumed), capped at the building's real height.

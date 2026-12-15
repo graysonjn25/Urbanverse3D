@@ -7,8 +7,8 @@ interface Props {
   cities: City[];
   city: City;
   onCity: (id: string) => void;
-  mode: "explore" | "plan";
-  onMode: (m: "explore" | "plan") => void;
+  mode: "explore" | "plan" | "studio";
+  onMode: (m: "explore" | "plan" | "studio") => void;
   onSearch: (q: string) => Promise<SearchResult[]>;
   onSuggest: (q: string, signal: AbortSignal) => Promise<SearchResult[]>;
   onSearchArea: () => Promise<SearchPoi[]>;
@@ -42,6 +42,19 @@ export function TopBar(p: Props) {
   const [poiError, setPoiError] = useState<string | null>(null);
   const [poiBusy, setPoiBusy] = useState(false);
   const [selectedPoi, setSelectedPoi] = useState<SearchPoi | null>(null);
+  const [poiFilter, setPoiFilter] = useState("All");
+  const [poiQuery, setPoiQuery] = useState("");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [favorites, setFavorites] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("urbanverse.poi-favorites") ?? "[]") as string[]; } catch { return []; } });
+  const categories = ["All", "Food & shops", "Civic", "Culture", "Green", "Transit"];
+  const categoryOf = (poi: SearchPoi) => poi.tags.shop || poi.tags.amenity === "restaurant" || poi.tags.amenity === "cafe" ? "Food & shops" : ["school","hospital","clinic","place_of_worship","library","townhall"].includes(poi.tags.amenity ?? "") ? "Civic" : ["museum","theatre","cinema","arts_centre"].includes(poi.tags.amenity ?? "") || !!poi.tags.tourism ? "Culture" : !!poi.tags.leisure ? "Green" : poi.tags.public_transport || poi.tags.railway || poi.tags.amenity === "bus_station" ? "Transit" : "Other";
+  const visiblePois = (pois ?? []).filter(poi => (poiFilter === "All" || categoryOf(poi) === poiFilter) && (!favoritesOnly || favorites.includes(`${poi.type}/${poi.id}`)) && `${poi.tags.name ?? ""} ${Object.values(poi.tags).join(" ")}`.toLowerCase().includes(poiQuery.toLowerCase()));
+  const toggleFavorite = (poi: SearchPoi) => { const id=`${poi.type}/${poi.id}`; setFavorites(old=>{const next=old.includes(id)?old.filter(x=>x!==id):[...old,id];localStorage.setItem("urbanverse.poi-favorites",JSON.stringify(next));return next;}); };
+  async function openDiscover() {
+    setPoiBusy(true); setPoiError(null); setSelectedPoi(null);
+    try { setPois(await p.onSearchArea()); } catch(e) { setPois([]); setPoiError((e as Error).message); }
+    finally { setPoiBusy(false); }
+  }
   useEffect(() => {
     if (q.trim().length < 2) { setSuggestions([]); return; }
     const controller = new AbortController();
@@ -96,7 +109,6 @@ export function TopBar(p: Props) {
         <button type="submit" disabled={busy} aria-label="Search">
           {busy ? "…" : <><span className="search-icon" aria-hidden>⌕</span><span className="search-text">Search</span></>}
         </button>
-        <button type="button" className="area-search" disabled={poiBusy} onClick={async () => { setPoiBusy(true); setPoiError(null); try { setPois(await p.onSearchArea()); } catch (e) { setPoiError((e as Error).message); } finally { setPoiBusy(false); } }}>{poiBusy ? "…" : "Search this area"}</button>
         {(results || (suggestions.length > 0 && q.length >= 2)) && (
           <div className="results" role="listbox">
             {err && <div className="result-msg err">{err}</div>}
@@ -120,11 +132,13 @@ export function TopBar(p: Props) {
           </div>
         )}
       </form>
-      {pois && <div className="results poi-results"><button className="close" onClick={() => {setPois(null);setSelectedPoi(null);}} aria-label="Close POI results">×</button><div className="result-src">OpenStreetMap places · {pois.length} mapped results</div>{poiError && <div className="result-msg err">{poiError}</div>}{pois.map((poi) => <button className="result" key={`${poi.type}/${poi.id}`} onClick={() => {setSelectedPoi(poi);p.onPick({ label: poi.tags.name ?? poi.tags.amenity ?? poi.tags.shop ?? "OSM place", lon: poi.lon, lat: poi.lat, source: "Coordinates", category: "POI" });}}>{poi.tags.name ?? poi.tags.amenity ?? poi.tags.shop ?? poi.tags.tourism ?? "Unnamed OSM place"}<small> · {Object.entries(poi.tags).slice(0, 3).map(([k,v]) => `${k}=${v}`).join(" · ")}</small></button>)}{selectedPoi && <section className="poi-inspector"><h3>{selectedPoi.tags.name ?? "Unnamed OSM feature"}</h3><div className="result-src">Mapped OSM tags</div>{Object.entries(selectedPoi.tags).map(([k,v])=><div className="poi-tag" key={k}><b>{k}</b><span>{v}</span></div>)}<a href={`https://www.openstreetmap.org/${selectedPoi.type}/${selectedPoi.id}`} target="_blank" rel="noreferrer">Open in OpenStreetMap ↗</a></section>}</div>}
+      {pois && <div className="results poi-results" aria-label="Places in this map area"><header className="discovery-head"><div><span className="eyebrow">URBANVERSE · DISCOVER</span><h2>Places around you</h2><p>{visiblePois.length} of {pois.length} mapped places · OSM</p></div><button className="close" onClick={() => {setPois(null);setSelectedPoi(null);}} aria-label="Close discovery">×</button></header><input className="poi-filter-input" placeholder="Search names and OSM tags" value={poiQuery} onChange={e=>setPoiQuery(e.target.value)} aria-label="Filter mapped places"/><div className="poi-filter-row">{categories.map(c=><button key={c} className={poiFilter===c?"active":""} onClick={()=>setPoiFilter(c)}>{c}</button>)}<button className={favoritesOnly?"active":""} onClick={()=>setFavoritesOnly(!favoritesOnly)}>♥ Saved</button></div>{poiError && <div className="result-msg err">{poiError}</div>}<div className="poi-layout"><div className="poi-list">{visiblePois.map((poi) => {const id=`${poi.type}/${poi.id}`;return <article className={`poi-card ${selectedPoi===poi?"selected":""}`} key={id}><button className="poi-card-main" onClick={() => {setSelectedPoi(poi);p.onPick({ label: poi.tags.name ?? poi.tags.amenity ?? poi.tags.shop ?? "OSM place", lon: poi.lon, lat: poi.lat, source: "Coordinates", category: "POI" });}}><small>{categoryOf(poi)} · OpenStreetMap</small><b>{poi.tags.name ?? poi.tags.amenity ?? poi.tags.shop ?? poi.tags.tourism ?? "Unnamed mapped place"}</b><span>{[poi.tags["addr:street"],poi.tags["addr:suburb"],poi.tags.opening_hours].filter(Boolean).join(" · ")||`${poi.lat.toFixed(4)}, ${poi.lon.toFixed(4)}`}</span></button><button className={`poi-fav ${favorites.includes(id)?"saved":""}`} onClick={()=>toggleFavorite(poi)} aria-label={favorites.includes(id)?"Remove saved place":"Save place"}>{favorites.includes(id)?"♥":"♡"}</button></article>;})}{!visiblePois.length&&<p className="result-msg">No mapped places match these filters.</p>}</div>{selectedPoi&&<section className="poi-inspector"><span className="eyebrow">MAPPED FACTS · OSM</span><h3>{selectedPoi.tags.name ?? "Unnamed OSM feature"}</h3><div className="poi-detail-type">{categoryOf(selectedPoi)} · {selectedPoi.type} {selectedPoi.id}</div>{["addr:full","addr:housenumber","addr:street","addr:suburb","opening_hours","phone","website"].filter(k=>selectedPoi.tags[k]).map(k=><div className="poi-highlight" key={k}><b>{k.replace("addr:","Address · ")}</b><span>{selectedPoi.tags[k]}</span></div>)}<div className="result-src">All mapped OSM tags</div>{Object.entries(selectedPoi.tags).map(([k,v])=><div className="poi-tag" key={k}><b>{k}</b><span>{v}</span></div>)}<a href={`https://www.openstreetmap.org/${selectedPoi.type}/${selectedPoi.id}`} target="_blank" rel="noreferrer">View source feature ↗</a></section>}</div><footer className="discovery-foot">© OpenStreetMap contributors · ODbL · Map pins show mapped places only</footer></div>}
 
       <nav className="modes" aria-label="Workspace">
+        <button className="discover-open" onClick={() => void openDiscover()} disabled={poiBusy} aria-label="Discover mapped places in this area">{poiBusy ? "Loading…" : "Discover"}</button>
         <button className={p.mode === "explore" ? "on" : ""} onClick={() => p.onMode("explore")}>Explore</button>
         <button className={p.mode === "plan" ? "on" : ""} onClick={() => p.onMode("plan")}>Plan</button>
+        <button className={p.mode === "studio" ? "on" : ""} onClick={() => p.onMode("studio")}>Studio</button>
       </nav>
       <div className="top-actions">
         <button className="icon-btn" onClick={p.onAbout} title="Data sources & licences" aria-label="Data sources">ⓘ</button>
