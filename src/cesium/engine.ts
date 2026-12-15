@@ -23,6 +23,8 @@ import {
   densityGrid, haversine, lineLength, pointInPolygon, polygonArea, ringBBox,
   type DensityCell, type LonLat,
 } from "../lib/geo";
+import { buildMassingInstances, massingAppearance, type MassingItem } from "./massing";
+import { floorsFor, floorsSource, parseFloorId, STOREY_PITCH_M, SLAB_HEIGHT_M } from "../lib/massing";
 import {
   AREA_COLORS, PED_COLORS, ROAD_COLORS, ROAD_WIDTH, ZONE_CLASSES, buildingColor, densityColor,
   type BuildingColorMode, type ZoneClass,
@@ -39,6 +41,10 @@ export interface Zone { id: string; cls: ZoneClass; name: string; ring: LonLat[]
 
 export type Selection =
   | { kind: "building"; building: BuildingFeature; groundElevation: number | null; onPhotoreal: boolean }
+  | {
+      kind: "floor"; building: BuildingFeature; groundElevation: number | null; onPhotoreal: boolean;
+      floor: number; totalFloors: number; floorsSource: "osm-levels" | "derived-from-height";
+    }
   | { kind: "ion-building"; properties: Record<string, unknown> }
   | { kind: "photoreal-only"; lon: number; lat: number; h: number }
   | { kind: "density"; cell: DensityCell; metric: "coverage" | "far" }
@@ -70,6 +76,7 @@ export interface Stats {
   greenHa: number;
   publicHa: number;
   tilesLoaded: number;
+  maxFloors: number;
 }
 
 export interface EngineStatus {
@@ -105,6 +112,8 @@ interface OsmTile {
   lines: LineFeature[];
   areas: AreaFeature[];
   buildingPrim?: Primitive;
+  /** set when buildingPrim was built in massing (storey-slab) style */
+  massingItems?: MassingItem[];
   roadPrim?: GroundPolylinePrimitive;
   pedPrim?: GroundPolylinePrimitive;
   areaPrims: Partial<Record<AreaLayer, GroundPrimitive>>;
@@ -129,6 +138,9 @@ export class CityEngine {
   private retryTimer?: number;
 
   private colorMode: BuildingColorMode = "neutral";
+  private facade = true;
+  private floorCut: number | null = null;
+  private isolated: { key: string; index: number } | null = null;
   private visible: Record<LayerId, boolean> = {
     buildings: true, roads: false, pedestrian: false, landuse: false, green: false, public: false,
     water: false, density: false, zones: true, annotations: true,
@@ -218,7 +230,8 @@ export class CityEngine {
     this.emit("status", this.status);
   }
   getStatus() { return this.status; }
-  private render() { this.viewer.scene.requestRender(); }
+  private get dead() { return this.viewer.isDestroyed(); }
+  private render() { if (!this.dead) this.viewer.scene.requestRender(); }
 
   destroy() {
     this.abort?.abort();
@@ -228,6 +241,7 @@ export class CityEngine {
 
   // ───────────────────────── base layers ─────────────────────────
   async setBaseMap(kind: BaseMap) {
+    if (this.dead) return;
     const layers = this.viewer.imageryLayers;
     let layer: ImageryLayer;
     if (kind === "satellite") {
@@ -420,6 +434,7 @@ export class CityEngine {
     );
   }
   private viewCenter(): LonLat | null {
+    if (this.dead) return null;
     const scene = this.viewer.scene;
     const c = new Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2);
     const p = this.viewer.camera.pickEllipsoid(c);
@@ -508,6 +523,7 @@ export class CityEngine {
     this.abort = new AbortController();
     try {
       const { elements } = await fetchOverpass(this.config.overpassUrl, bbox, this.abort.signal);
+      if (this.dead) return;
       const parsed = parseOverpass({ elements }, new Set(this.buildingIndex.keys()));
       const tile: OsmTile = { key: k, ...parsed, areaPrims: {}, baseHeights: new Map(), terrainMode: "" };
       // de-duplicate areas/lines already rendered by neighbouring tiles
@@ -557,51 +573,69 @@ export class CityEngine {
   }
 
   private async renderTile(tile: OsmTile, rebuild: boolean) {
+    if (this.dead) return;
     const prims = this.viewer.scene.primitives;
     if (rebuild && tile.buildingPrim) {
       prims.remove(tile.buildingPrim);
       tile.buildingPrim = undefined;
     }
     await this.groundHeights(tile);
+    if (this.dead) return;
 
     if (!tile.buildingPrim && tile.buildings.length) {
-      const instances: GeometryInstance[] = [];
-      for (const b of tile.buildings) {
-        const base = tile.baseHeights.get(b.key) ?? 0;
-        try {
-          const [outer, ...holes] = b.rings;
-          const hierarchy = new PolygonHierarchy(
-            Cartesian3.fromDegreesArray(outer.slice(0, -1).flat()),
-            holes.map((h) => new PolygonHierarchy(Cartesian3.fromDegreesArray(h.slice(0, -1).flat()))),
-          );
-          instances.push(
-            new GeometryInstance({
-              id: `b:${b.key}`,
-              geometry: new PolygonGeometry({
-                polygonHierarchy: hierarchy,
-                height: base + b.minHeight,
-                extrudedHeight: base + b.displayHeight,
-                vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
+      if (this.colorMode === "massing") {
+        const { instances, items } = buildMassingInstances(tile.buildings, tile.baseHeights);
+        tile.massingItems = items;
+        tile.buildingPrim = prims.add(
+          new Primitive({
+            geometryInstances: instances,
+            appearance: massingAppearance(this.facade),
+            shadows: ShadowMode.ENABLED,
+            asynchronous: true,
+            releaseGeometryInstances: true,
+          }),
+        );
+        if (this.floorCut != null || this.isolated) this.whenReady(tile.buildingPrim, () => this.applyFloorVisibility(tile));
+      } else {
+        tile.massingItems = undefined;
+        const instances: GeometryInstance[] = [];
+        for (const b of tile.buildings) {
+          const base = tile.baseHeights.get(b.key) ?? 0;
+          try {
+            const [outer, ...holes] = b.rings;
+            const hierarchy = new PolygonHierarchy(
+              Cartesian3.fromDegreesArray(outer.slice(0, -1).flat()),
+              holes.map((h) => new PolygonHierarchy(Cartesian3.fromDegreesArray(h.slice(0, -1).flat()))),
+            );
+            instances.push(
+              new GeometryInstance({
+                id: `b:${b.key}`,
+                geometry: new PolygonGeometry({
+                  polygonHierarchy: hierarchy,
+                  height: base + b.minHeight,
+                  extrudedHeight: base + b.displayHeight,
+                  vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
+                }),
+                attributes: {
+                  color: ColorGeometryInstanceAttribute.fromColor(buildingColor(b, this.colorMode)),
+                  show: new ShowGeometryInstanceAttribute(true),
+                },
               }),
-              attributes: {
-                color: ColorGeometryInstanceAttribute.fromColor(buildingColor(b, this.colorMode)),
-                show: new ShowGeometryInstanceAttribute(true),
-              },
-            }),
-          );
-        } catch {
-          /* skip degenerate footprint */
+            );
+          } catch {
+            /* skip degenerate footprint */
+          }
         }
+        tile.buildingPrim = prims.add(
+          new Primitive({
+            geometryInstances: instances,
+            appearance: new PerInstanceColorAppearance({ translucent: false, closed: true }),
+            shadows: ShadowMode.ENABLED,
+            asynchronous: true,
+            releaseGeometryInstances: true,
+          }),
+        );
       }
-      tile.buildingPrim = prims.add(
-        new Primitive({
-          geometryInstances: instances,
-          appearance: new PerInstanceColorAppearance({ translucent: false, closed: true }),
-          shadows: ShadowMode.ENABLED,
-          asynchronous: true,
-          releaseGeometryInstances: true,
-        }),
-      );
     }
 
     if (!rebuild) {
@@ -692,6 +726,7 @@ export class CityEngine {
   getLayers() { return { ...this.visible }; }
 
   private applyVisibility() {
+    if (this.dead) return;
     const photorealOn = !!this.photoreal;
     for (const t of this.tiles.values()) {
       // OSM extrusions stay loaded for picking/analysis but are hidden under the photoreal mesh.
@@ -708,7 +743,16 @@ export class CityEngine {
   }
 
   setColorMode(mode: BuildingColorMode) {
+    const wasMassing = this.colorMode === "massing";
     this.colorMode = mode;
+    if (wasMassing !== (mode === "massing")) {
+      // Geometry differs (storey slabs vs one block): rebuild the building primitives.
+      if (mode !== "massing") this.isolated = null;
+      for (const t of this.tiles.values()) this.renderTile(t, true);
+      this.render();
+      return;
+    }
+    if (mode === "massing") return;
     for (const t of this.tiles.values()) {
       const prim = t.buildingPrim;
       if (!prim) continue;
@@ -739,12 +783,78 @@ export class CityEngine {
     this.render();
   }
 
+  // ───────────────────────── massing: façade, cut, isolate ─────────────────────────
+  private whenReady(prim: Primitive, fn: () => void) {
+    if (prim.ready) return fn();
+    if (this.dead) return;
+    const off = this.viewer.scene.postRender.addEventListener(() => {
+      if (prim.isDestroyed()) return off();
+      if (prim.ready) {
+        off();
+        fn();
+      }
+    });
+  }
+
+  setFacade(on: boolean) {
+    this.facade = on;
+    for (const t of this.tiles.values()) if (t.buildingPrim && t.massingItems) t.buildingPrim.appearance = massingAppearance(on);
+    this.render();
+  }
+
+  /** Hide storeys at or above floor index `n` (null = show all). */
+  setFloorCut(n: number | null) {
+    this.floorCut = n;
+    this.refreshFloorVisibility();
+  }
+
+  isolateFloor(on: boolean) {
+    const s = this.currentSelection;
+    this.isolated = on && s && s.kind === "floor" ? { key: s.building.key, index: s.floor } : null;
+    this.refreshFloorVisibility();
+  }
+
+  private refreshFloorVisibility() {
+    for (const t of this.tiles.values()) if (t.buildingPrim && t.massingItems) this.whenReady(t.buildingPrim, () => this.applyFloorVisibility(t));
+    this.render();
+  }
+
+  private applyFloorVisibility(t: OsmTile) {
+    const prim = t.buildingPrim;
+    if (!prim || !t.massingItems || prim.isDestroyed()) return;
+    const cut = this.floorCut;
+    const iso = this.isolated;
+    for (const it of t.massingItems) {
+      let show = true;
+      if (iso && it.key === iso.key) show = it.kind === "slab" && it.floor === iso.index;
+      else if (cut != null) {
+        if (it.kind === "slab") show = it.floor < cut;
+        else if (it.kind === "roof") show = it.drawn <= cut;
+      }
+      if (show === it.shown) continue;
+      const attrs = prim.getGeometryInstanceAttributes(it.id);
+      if (attrs) {
+        attrs.show = ShowGeometryInstanceAttribute.toValue(show);
+        it.shown = show;
+      }
+    }
+    this.render();
+  }
+
+  /** Highest storey count among loaded buildings (for the cut slider). */
+  maxFloors(): number {
+    let m = 0;
+    for (const { b } of this.buildingIndex.values()) m = Math.max(m, floorsFor(b) ?? 0);
+    return m;
+  }
+
   // ───────────────────────── analysis ─────────────────────────
   private allBuildings(): BuildingFeature[] {
     return [...this.buildingIndex.values()].map((v) => v.b);
   }
 
   private emitStats() {
+    if (this.dead) return;
     const bs = this.allBuildings();
     const known = bs.filter((b) => b.heightSource !== "unknown");
     const bins = [[0, 6], [6, 12], [12, 24], [24, 45], [45, 80], [80, Infinity]] as const;
@@ -778,6 +888,7 @@ export class CityEngine {
       })),
       roadKm, pedKm, greenHa, publicHa,
       tilesLoaded: this.tiles.size,
+      maxFloors: this.maxFloors(),
     });
     if (this.visible.density) this.computeDensity();
   }
@@ -876,7 +987,9 @@ export class CityEngine {
     const id: unknown = picked?.id;
 
     if (typeof id === "string") {
-      if (id.startsWith("b:")) return this.selectBuilding(id.slice(2), false);
+      if (id.startsWith("b:") || id.startsWith("r:")) return this.selectBuilding(id.slice(2), false);
+      const fl = parseFloorId(id);
+      if (fl) return this.selectFloor(fl.key, fl.index);
       if (id.startsWith("d:")) {
         const cell = this.densityCells[+id.slice(2)];
         if (cell) return this.select({ kind: "density", cell, metric: this.densityMetric });
@@ -929,6 +1042,28 @@ export class CityEngine {
     this.select({ kind: "building", building: b, groundElevation: ground, onPhotoreal });
   }
 
+  private selectFloor(key: string, index: number) {
+    const entry = this.buildingIndex.get(key);
+    if (!entry) return;
+    const b = entry.b;
+    const total = floorsFor(b);
+    const src = floorsSource(b);
+    if (total == null || src == null) return this.selectBuilding(key, false);
+    const ground = this.tiles.get(entry.tile)?.baseHeights.get(b.key) ?? 0;
+    const bottom = ground + b.minHeight + index * STOREY_PITCH_M;
+    this.selectionDs.entities.removeAll();
+    const color = Color.fromCssColorString("#ffd36b");
+    for (const h of [bottom + 0.05, bottom + SLAB_HEIGHT_M + 0.05])
+      this.selectionDs.entities.add({
+        polyline: { positions: Cartesian3.fromDegreesArrayHeights(b.rings[0].flatMap((p) => [p[0], p[1], h])), width: 3.5, material: color },
+      });
+    this.render();
+    this.select({
+      kind: "floor", building: b, groundElevation: this.terrainOn ? ground : null, onPhotoreal: false,
+      floor: index, totalFloors: total, floorsSource: src,
+    });
+  }
+
   private highlightRings(rings: LonLat[][], roofHeight: number | null) {
     this.selectionDs.entities.removeAll();
     const outer = rings[0];
@@ -948,8 +1083,14 @@ export class CityEngine {
     this.render();
   }
 
+  private currentSelection: Selection = null;
   private select(s: Selection) {
+    this.currentSelection = s;
     if (!s) this.selectionDs.entities.removeAll();
+    if (this.isolated && (!s || s.kind !== "floor" || s.building.key !== this.isolated.key || s.floor !== this.isolated.index)) {
+      this.isolated = null;
+      this.refreshFloorVisibility();
+    }
     this.emit("selection", s);
     this.render();
   }

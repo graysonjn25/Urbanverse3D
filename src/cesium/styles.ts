@@ -1,7 +1,7 @@
 import { Color } from "cesium";
 import type { BuildingFeature, RoadClass, PedClass, UseCategory } from "../data/osm";
 
-export type BuildingColorMode = "neutral" | "source" | "height" | "use";
+export type BuildingColorMode = "neutral" | "source" | "height" | "use" | "massing";
 
 export const SOURCE_COLORS = {
   "osm-height": "#e3b65c",
@@ -111,4 +111,18 @@ export function densityColor(v: number, metric: "coverage" | "far"): Color {
   const stops = ["#1b3a4b", "#2f6f73", "#6fae63", "#e9c46a", "#e76f51", "#b5179e"];
   const idx = Math.min(stops.length - 1, Math.floor(t * (stops.length - 1) + 0.5));
   return Color.fromCssColorString(stops[idx]).withAlpha(0.55);
+}
+
+/** Massing style: warm stone walls, darker roof slab, grey unknown-height blocks. */
+export const MASSING_COLORS = {
+  wall: "#d9cfbf",
+  wallLight: "#e1d8ca",
+  wallDark: "#d0c5b4",
+  roof: "#a89e90",
+  unknown: "#6a7078",
+} as const;
+
+/** Very slight alternation between storeys so the layers read even without the recess. */
+export function slabColor(index: number): Color {
+  return Color.fromCssColorString(index % 2 === 0 ? MASSING_COLORS.wallLight : MASSING_COLORS.wallDark);
 }

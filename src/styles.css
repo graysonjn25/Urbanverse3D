@@ -157,6 +157,16 @@ code { font-family: var(--mono); font-size: 0.92em; background: rgba(255,255,255
 .sun input[type="range"] { width: 100%; accent-color: var(--gold); }
 .sun-ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--faint); }
 
+.cut { margin: 10px 0 8px; }
+.cut-h { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+.cut-h b { color: var(--gold-2); font-weight: 600; }
+.cut input[type="range"] { width: 100%; accent-color: var(--gold); }
+.btn.small { padding: 7px 12px; font-size: 12px; }
+.floor-card { display: flex; align-items: center; gap: 12px; margin: 4px 0 6px; }
+.floor-n { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; font-size: 18px; background: rgba(215,180,106,.16); color: var(--gold-2); border: 1px solid rgba(215,180,106,.45); }
+.floor-card b { display: block; font-size: 17px; }
+.floor-card small { color: var(--muted); }
+
 /* ── inspector ── */
 .inspector {
   position: absolute; z-index: 18; top: calc(var(--top-h) + 24px); right: 64px; width: 350px; max-height: calc(100% - var(--top-h) - var(--status-h) - 48px);

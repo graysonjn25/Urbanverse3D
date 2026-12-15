@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 — 2026-12-15 — Storey massing
+### Added
+- **Massing style (now the default):** every building with known floors is drawn as stacked 3 m storey slabs with a 0.2 m recess, closed by a roof slab at the building's real height. Buildings with no height data stay a plain grey 3 m block, with no storeys and no façade.
+- **Generic façade texture (toggle):** procedural windows per storey, computed in the shader. There is no per-building material, so 10,000+ buildings stay one batched primitive per tile. It fades out with distance to avoid moiré, and is labelled "Generic façade texture — not the real building's appearance".
+- **Clickable floors:** tap any storey to open a Floor inspector (index, assumed 3.0 m floor-to-floor, approximate floor area and GFA, where the floor count came from).
+- **Plan → Massing & storey layers:** "Cut at floor N" slider and "Isolate selected floor".
+- `src/lib/massing.ts` (pure, unit-tested) and `src/cesium/massing.ts` (instances and shaders).
+- 7 new unit tests (27 total).
+
+### Fixed
+- Async tile work no longer touches a destroyed viewer.
+
 ## 0.2.1 — 2026-12-14 — Fixes from the first live run on real Dar es Salaam data
 ### Fixed
 - Overpass: each server now gets a 45 s timeout, busy/HTML error pages count as failures, the last working server is tried first, and a third mirror was added. Failed areas retry automatically with backoff (10 s → 2 min); before, loading could hang or stop until the map was moved.

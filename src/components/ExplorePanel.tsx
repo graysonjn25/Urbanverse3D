@@ -22,6 +22,8 @@ interface Props {
   onTerrain: (v: boolean) => void;
   colorMode: BuildingColorMode;
   onColorMode: (m: BuildingColorMode) => void;
+  facade: boolean;
+  onFacade: (v: boolean) => void;
   onBookmark: (i: number) => void;
   sun: SunState;
   onSun: (s: SunState) => void;
@@ -68,13 +70,18 @@ export function ExplorePanel(p: Props) {
           value={p.colorMode}
           onChange={p.onColorMode}
           options={[
-            { id: "neutral", label: "Neutral" },
-            { id: "source", label: "Data source" },
+            { id: "massing", label: "Massing" },
+            { id: "neutral", label: "Plain" },
+            { id: "source", label: "Source" },
             { id: "height", label: "Height" },
             { id: "use", label: "Use" },
           ]}
         />
-        <BuildingLegend mode={p.colorMode} />
+        {p.colorMode === "massing" && (
+          <Toggle label="Show generic façade texture" checked={p.facade} onChange={p.onFacade} badge="illustrative"
+            hint="Procedural windows per storey — not the real building's appearance." />
+        )}
+        <BuildingLegend mode={p.colorMode} facade={p.facade} />
       </Section>
 
       <Section title="Base imagery">

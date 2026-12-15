@@ -37,7 +37,10 @@ export default function App() {
   const [ionBuildings, setIonBuildings] = useState(false);
   const [terrain, setTerrain] = useState(false);
   const [contours, setContours] = useState(false);
-  const [colorMode, setColorMode] = useState<BuildingColorMode>("neutral");
+  const [colorMode, setColorMode] = useState<BuildingColorMode>("massing");
+  const [facade, setFacade] = useState(true);
+  const [floorCut, setFloorCut] = useState<number | null>(null);
+  const [isolated, setIsolated] = useState(false);
   const [layers, setLayers] = useState<Record<LayerId, boolean> | null>(null);
   const [tool, setTool] = useState<Tool>("select");
   const [densityMetric, setDensityMetric] = useState<"coverage" | "far">("coverage");
@@ -57,6 +60,7 @@ export default function App() {
       e.on("status", setStatus),
       e.on("selection", (s) => {
         setSelection(s);
+        setIsolated(false);
         if (s && isMobile()) setPanelOpen(false);
       }),
       e.on("measurement", setMeasurement),
@@ -71,6 +75,7 @@ export default function App() {
         setImageryNote(`${k === "satellite" ? "Satellite (Esri)" : k === "streets" ? "OSM street" : "CARTO"} imagery could not be reached${k === "satellite" ? " — switched to streets" : ""}.`);
       }),
     ];
+    e.setColorMode("massing");
     setLayers(e.getLayers());
     setAnnotations(e.getAnnotations());
     setZones(e.getZones());
@@ -170,6 +175,7 @@ export default function App() {
               ionBuildings={ionBuildings} onIonBuildings={(v) => { setIonBuildings(v); engine?.setIonBuildings(v); }}
               terrain={terrain} onTerrain={async (v) => { setTerrain(v); const ok = await engine?.setTerrain(v); if (!ok) setTerrain(false); }}
               colorMode={colorMode} onColorMode={(m) => { setColorMode(m); engine?.setColorMode(m); }}
+              facade={facade} onFacade={(v) => { setFacade(v); engine?.setFacade(v); }}
               onBookmark={(i) => { engine?.flyTo(city.bookmarks[i]); if (isMobile()) setPanelOpen(false); }}
               sun={sun} onSun={setSun}
               onOpenSettings={() => setDialog("settings")}
@@ -179,6 +185,10 @@ export default function App() {
               <PlanPanel
                 layers={layers} onLayer={setLayer}
                 colorMode={colorMode} onColorMode={(m) => { setColorMode(m); engine?.setColorMode(m); }}
+                facade={facade} onFacade={(v) => { setFacade(v); engine?.setFacade(v); }}
+                floorCut={floorCut} onFloorCut={(n) => { setFloorCut(n); engine?.setFloorCut(n); }}
+                floorSelected={selection?.kind === "floor"}
+                isolated={isolated} onIsolate={(v) => { setIsolated(v); engine?.isolateFloor(v); }}
                 stats={stats}
                 densityMetric={densityMetric} densityCell={densityCell}
                 onDensity={(m, c) => { setDensityMetric(m); setDensityCell(c); engine?.setDensityOptions(m, c); }}

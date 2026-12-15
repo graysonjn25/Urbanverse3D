@@ -23,6 +23,25 @@ export function Inspector({
     <aside className="inspector" aria-label="Inspector">
       <button className="close" onClick={onClose} aria-label="Close">×</button>
       {selection.kind === "building" && <BuildingInfo s={selection} />}
+      {selection.kind === "floor" && (
+        <>
+          <div className="floor-card">
+            <span className="floor-n">{selection.floor === 0 ? "G" : selection.floor}</span>
+            <div>
+              <b>{selection.floor === 0 ? "Ground floor" : `Floor ${selection.floor}`}</b>
+              <small>of {selection.totalFloors} storey{selection.totalFloors === 1 ? "" : "s"}</small>
+            </div>
+          </div>
+          <h4>Floor</h4>
+          <Row k="Floor index" v={`${selection.floor} (ground = 0)`} />
+          <Row k="Floor-to-floor height" v="3.0 m (assumed)" />
+          <Row k="Floor area (approx.)" v={`${formatArea(selection.building.areaM2)} — footprint area`} />
+          <Row k="Storeys in building" v={`${selection.totalFloors} — ${selection.floorsSource === "osm-levels" ? "OSM building:levels" : "derived from height ÷ 3 m"}`} />
+          <Row k="Gross floor area (approx.)" v={formatArea(selection.building.areaM2 * selection.totalFloors)} />
+          <p className="note">Floor areas assume every storey has the full footprint (no setbacks). Façade texture, if shown, is generic.</p>
+          <BuildingInfo massing s={{ kind: "building", building: selection.building, groundElevation: selection.groundElevation, onPhotoreal: false }} />
+        </>
+      )}
       {selection.kind === "photoreal-only" && (
         <>
           <h2>Photorealistic surface</h2>
@@ -87,7 +106,7 @@ export function Inspector({
   );
 }
 
-function BuildingInfo({ s }: { s: Extract<Selection, { kind: "building" }> }) {
+function BuildingInfo({ s, massing }: { s: Extract<Selection, { kind: "building" }>; massing?: boolean }) {
   const b = s.building;
   const heightText =
     b.heightSource === "osm-height"
@@ -130,7 +149,7 @@ function BuildingInfo({ s }: { s: Extract<Selection, { kind: "building" }> }) {
       <h4>3D model & façade</h4>
       <Row
         k="Representation"
-        v={s.onPhotoreal ? "Google photorealistic mesh (visual only)" : "LOD1 block extruded from OSM footprint — no façade texture"}
+        v={s.onPhotoreal ? "Google photorealistic mesh (visual only)" : massing ? "Storey massing from OSM footprint + floors; façade texture is generic" : "LOD1 block extruded from OSM footprint — no façade texture"}
       />
 
       <h4>Source & confidence</h4>

@@ -1,8 +1,18 @@
 import type { BuildingColorMode } from "../cesium/styles";
-import { HEIGHT_STOPS, SOURCE_COLORS, USE_COLORS } from "../cesium/styles";
+import { HEIGHT_STOPS, MASSING_COLORS, SOURCE_COLORS, USE_COLORS } from "../cesium/styles";
+import { FACADE_LABEL } from "../lib/massing";
 import { Swatch } from "./ui";
 
-export function BuildingLegend({ mode }: { mode: BuildingColorMode }) {
+export function BuildingLegend({ mode, facade = true }: { mode: BuildingColorMode; facade?: boolean }) {
+  if (mode === "massing")
+    return (
+      <div className="legend">
+        <Swatch color={MASSING_COLORS.wall} label="Storeys: OSM floors, or height ÷ 3 m" />
+        <Swatch color={MASSING_COLORS.roof} label="Roof slab (closes at real height)" />
+        <Swatch color={MASSING_COLORS.unknown} label="Height unknown — plain 3 m block, no storeys" />
+        {facade && <p className="note">{FACADE_LABEL}.</p>}
+      </div>
+    );
   if (mode === "source")
     return (
       <div className="legend">

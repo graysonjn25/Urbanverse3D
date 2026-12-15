@@ -9,6 +9,13 @@ interface Props {
   onLayer: (id: LayerId, v: boolean) => void;
   colorMode: BuildingColorMode;
   onColorMode: (m: BuildingColorMode) => void;
+  facade: boolean;
+  onFacade: (v: boolean) => void;
+  floorCut: number | null;
+  onFloorCut: (n: number | null) => void;
+  floorSelected: boolean;
+  isolated: boolean;
+  onIsolate: (v: boolean) => void;
   stats: Stats | null;
   densityMetric: "coverage" | "far";
   densityCell: number;
@@ -83,6 +90,40 @@ export function PlanPanel(p: Props) {
           {p.layers.green && ["park", "wood", "scrub", "grass", "cemetery"].map((k) => <Swatch key={k} color={AREA_COLORS[k]} label={k} />)}
           {p.layers.public && ["playground", "pitch", "stadium", "marketplace", "square", "beach"].map((k) => <Swatch key={k} color={AREA_COLORS[k]} label={k} />)}
         </div>
+      </Section>
+
+      <Section title="Massing & storey layers" aside={<Badge p="derived" />}>
+        <Toggle label="Massing with storey slabs" checked={p.colorMode === "massing"}
+          onChange={(v) => p.onColorMode(v ? "massing" : "height")} />
+        {p.colorMode === "massing" ? (
+          <>
+            <Toggle label="Show generic façade texture" checked={p.facade} onChange={p.onFacade} badge="illustrative" />
+            <div className="cut">
+              <div className="cut-h">
+                <span>Cut at floor</span>
+                <b>{p.floorCut == null ? "All floors" : p.floorCut === 0 ? "Ground only footprints" : `Show floors 0–${p.floorCut - 1}`}</b>
+              </div>
+              <input
+                type="range" min={0} max={Math.max(1, s?.maxFloors ?? 1)} step={1}
+                value={p.floorCut ?? Math.max(1, s?.maxFloors ?? 1)}
+                onChange={(e) => {
+                  const n = +e.target.value;
+                  p.onFloorCut(n >= (s?.maxFloors ?? 1) ? null : n);
+                }}
+                aria-label="Cut at floor"
+              />
+            </div>
+            <button className="btn ghost small" disabled={!p.floorSelected} onClick={() => p.onIsolate(!p.isolated)}>
+              {p.isolated ? "Show whole building" : "Isolate selected floor"}
+            </button>
+            <p className="note">
+              Tap any storey to inspect it. Floors come from OSM <code>building:levels</code> (or height ÷ 3 m); floor-to-floor
+              3.0 m is an assumption. Buildings with no height data stay a plain grey block.
+            </p>
+          </>
+        ) : (
+          <p className="note">Turn on to split buildings into clickable 3 m storeys, cut the city at any floor, and isolate a floor.</p>
+        )}
       </Section>
 
       <Section title="Height analysis" aside={<Badge p="derived" />}>

@@ -32,5 +32,7 @@
 | Terrain, contours, Cesium OSM Buildings | **Operational once an ion token is added** |
 | Density grid, statistics, network totals | **Derived** in-browser from OSM |
 | Planning zones | **Illustrative** user sketches — not official zoning |
+| Storey count in massing | **Operational** (OSM `building:levels`) / **Derived** (height ÷ 3 m) |
+| Façade texture (windows) | **Simulated** — generic procedural pattern, not the real façade |
 | Official zoning, cadastre, permits | **Not available** — no open official dataset integrated |
 | PostGIS backend | **Not built** — architecture prepared (see README) |

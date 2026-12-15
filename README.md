@@ -80,6 +80,12 @@ Photoreal mode is **off by default** and asks for confirmation before the first 
 - Tools: distance, area/perimeter, height difference, planning notes, illustrative zone drawing.
 - Export notes + zones as **GeoJSON**. Saved per device (localStorage).
 
+### Massing & storey layers (default style)
+- Buildings with known floors are drawn as stacked storey slabs (3.0 m floor-to-floor, assumed), capped at the building's real height.
+- An optional **generic** façade texture draws procedural windows per storey. It is clearly labelled as not the real appearance.
+- Tap a storey to inspect it. In Plan mode you can cut the city at any floor or isolate one floor.
+- Buildings with no height data stay plain grey 3 m blocks. They never get invented storeys.
+
 ### Building inspection
 Click/tap any building (on OSM extrusions **or** on the Google photoreal mesh — the clicked point is matched to the
 OSM footprint underneath) to see: footprint area, perimeter, courtyards, centroid, ground elevation (with terrain),
