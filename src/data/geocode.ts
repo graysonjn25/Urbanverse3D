@@ -9,7 +9,42 @@ export interface SearchResult {
   lon: number;
   lat: number;
   bbox?: [number, number, number, number];
-  source: "OpenStreetMap Nominatim" | "Google Geocoding";
+  source: "OpenStreetMap Nominatim" | "Google Geocoding" | "Photon" | "Coordinates";
+  category?: string;
+}
+
+export function parseCoordinates(query: string): SearchResult | null {
+  const decimal = query.trim().match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+  if (decimal) {
+    const lat = Number(decimal[1]), lon = Number(decimal[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { label: `${lat}, ${lon}`, lat, lon, source: "Coordinates", category: "Coordinates" };
+  }
+  const dms = query.trim().match(/^(\d{1,2})[° ]\s*(\d{1,2})['′ ]\s*(\d{1,2}(?:\.\d+)?)?[\"″ ]?\s*([NS])\s*[,; ]+\s*(\d{1,3})[° ]\s*(\d{1,2})['′ ]\s*(\d{1,2}(?:\.\d+)?)?[\"″ ]?\s*([EW])$/i);
+  if (dms) {
+    const val = (d: string, m: string, s: string | undefined, hemi: string) => (Number(d) + Number(m) / 60 + Number(s ?? 0) / 3600) * (/S|W/i.test(hemi) ? -1 : 1);
+    return { label: query.trim(), lat: val(dms[1], dms[2], dms[3], dms[4]), lon: val(dms[5], dms[6], dms[7], dms[8]), source: "Coordinates", category: "Coordinates" };
+  }
+  return null;
+}
+
+export function groupSearchResults(results: SearchResult[]): Record<string, SearchResult[]> {
+  return results.reduce<Record<string, SearchResult[]>>((groups, result) => {
+    const key = result.category ?? "Places";
+    (groups[key] ??= []).push(result);
+    return groups;
+  }, {});
+}
+
+export async function searchPhoton(q: string, center: [number, number], signal?: AbortSignal): Promise<SearchResult[]> {
+  const u = new URL("https://photon.komoot.io/api/");
+  u.search = new URLSearchParams({ q, limit: "8", lat: String(center[1]), lon: String(center[0]), lang: "en" }).toString();
+  const res = await fetch(u, { signal, headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`Photon search failed (${res.status})`);
+  const json = await res.json() as { features?: { geometry: { coordinates: [number, number] }; properties: Record<string, string> }[] };
+  return (json.features ?? []).map((f) => {
+    const p = f.properties, label = [p.name, p.street, p.city, p.country].filter(Boolean).join(", ");
+    return { label: label || "Unnamed OSM place", lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], source: "Photon" as const, category: p.osm_key === "highway" ? "Street" : p.osm_key === "building" ? "Building" : p.osm_key === "amenity" || p.osm_key === "shop" ? "POI" : "Place" };
+  });
 }
 
 let lastNominatim = 0;

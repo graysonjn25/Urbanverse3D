@@ -68,7 +68,7 @@ Photoreal mode is **off by default** and asks for confirmation before the first 
   LOD1 blocks. Colour modes: Neutral · Data source · Height · Use.
 - Optional Cesium OSM Buildings and Cesium World Terrain (ion).
 - Base imagery: Esri satellite, OSM streets, CARTO dark — auto-fallback if a service is unreachable.
-- City/place search (Nominatim; Google Geocoding when photoreal is on). Preset viewpoints for Dar es Salaam.
+- World search with 300 ms Photon autocomplete, category-grouped results, decimal/DMS coordinates, recent searches, Nominatim submit fallback, and Google Geocoding when photoreal is on. Search-this-view lists mapped OSM POIs and tags. Preset viewpoints for Dar es Salaam.
 - Sun & shadow study: any date, 06:00–19:00 East Africa Time.
 
 ### Plan
@@ -79,6 +79,7 @@ Photoreal mode is **off by default** and asks for confirmation before the first 
 - Network & open-space totals for loaded areas.
 - Tools: distance, area/perimeter, height difference, planning notes, illustrative zone drawing.
 - Export notes + zones as **GeoJSON**. Saved per device (localStorage).
+- Select-area polygon sketch with derived area, perimeter, bounds and clipped OSM feature loading; basic GeoJSON/DXF and SVG export foundations; local JSON project saves; analysis helpers include Nolli tag classification, UTM projection, walking-network travel times and DEM contour segments.
 
 ### Massing & storey layers (default style)
 - Buildings with known floors are drawn as stacked storey slabs (3.0 m floor-to-floor, assumed), capped at the building's real height.

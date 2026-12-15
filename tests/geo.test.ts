@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { densityGrid, haversine, joinWays, pointInPolygon, polygonArea, ringArea, ringCentroid, type Ring } from "../src/lib/geo";
+import { areaSelectionMetrics, densityGrid, haversine, joinWays, pointInPolygon, polygonArea, radiusRing, ringArea, ringCentroid, type Ring } from "../src/lib/geo";
 
 // ~100 m × 100 m square near Kariakoo
 const lat = -6.8235, lon = 39.2735;
@@ -8,6 +8,19 @@ const dLon = 100 / (111_195 * Math.cos((lat * Math.PI) / 180));
 const square: Ring = [[lon, lat], [lon + dLon, lat], [lon + dLon, lat + dLat], [lon, lat + dLat], [lon, lat]];
 
 describe("geo", () => {
+  it("computes selection metrics from a closed polygon", () => {
+    const m = areaSelectionMetrics(square);
+    expect(m.areaM2).toBeCloseTo(10_000, -2);
+    expect(m.perimeterM).toBeCloseTo(400, -1);
+    expect(m.bbox[0]).toBe(lon);
+    expect(m.centroid[1]).toBeCloseTo(lat + dLat / 2, 7);
+  });
+  it("builds a closed radius selection ring with the requested radius", () => {
+    const ring = radiusRing([lon, lat], 500);
+    expect(ring).toHaveLength(65);
+    expect(ring[0]).toEqual(ring[ring.length - 1]);
+    expect(haversine([lon, lat], ring[0])).toBeCloseTo(500, 0);
+  });
   it("haversine: 1° latitude ≈ 111 km", () => {
     expect(haversine([39, -6], [39, -7]) / 1000).toBeCloseTo(111.2, 0);
   });

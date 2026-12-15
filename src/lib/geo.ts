@@ -122,6 +122,61 @@ export function ringBBox(ring: Ring): [number, number, number, number] {
   return [w, s, e, n];
 }
 
+export interface AreaSelectionMetrics {
+  areaM2: number;
+  perimeterM: number;
+  bbox: [number, number, number, number];
+  centroid: LonLat;
+}
+
+/** Derived metrics for a user-drawn area boundary. */
+export function areaSelectionMetrics(ring: Ring): AreaSelectionMetrics {
+  if (ring.length < 3) throw new Error("Select at least three points");
+  const closed = ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]
+    ? ring : [...ring, ring[0]];
+  return { areaM2: ringArea(closed), perimeterM: ringPerimeter(closed), bbox: ringBBox(closed), centroid: ringCentroid(closed) };
+}
+
+/** Approximate a geodesic circle with a closed ring for display and area queries. */
+export function radiusRing(center: LonLat, radiusM: number, steps = 64): Ring {
+  if (!Number.isFinite(radiusM) || radiusM <= 0) throw new Error("Radius must be greater than zero");
+  const out: Ring = [];
+  const latRad = toRad(center[1]);
+  for (let i = 0; i < steps; i++) {
+    const bearing = (2 * Math.PI * i) / steps;
+    const d = radiusM / R;
+    const lat = Math.asin(Math.sin(latRad) * Math.cos(d) + Math.cos(latRad) * Math.sin(d) * Math.cos(bearing));
+    const lon = toRad(center[0]) + Math.atan2(Math.sin(bearing) * Math.sin(d) * Math.cos(latRad), Math.cos(d) - Math.sin(latRad) * Math.sin(lat));
+    out.push([((lon * 180 / Math.PI + 540) % 360) - 180, lat * 180 / Math.PI]);
+  }
+  out.push(out[0]);
+  return out;
+}
+
+/** AWS Terrain Tiles Terrarium RGB encoding, in metres above sea level. */
+export function terrariumElevation(r: number, g: number, b: number): number {
+  return r * 256 + g + b / 256 - 32768;
+}
+
+export interface ElevationTileSamples { width: number; height: number; values: number[] }
+export function decodeTerrariumImageData(data: Uint8ClampedArray, width: number, height: number): ElevationTileSamples {
+  const values: number[] = [];
+  for (let i = 0; i < width * height; i++) values.push(terrariumElevation(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]));
+  return { width, height, values };
+}
+
+/** Shannon entropy of mapped land-use shares; 0 means one class dominates. */
+export function landUseEntropy(counts: Record<string, number>): number {
+  const values=Object.values(counts).filter(v=>Number.isFinite(v)&&v>0), total=values.reduce((a,b)=>a+b,0);
+  return total ? -values.reduce((sum,v)=>{const p=v/total;return sum+p*Math.log(p);},0) : 0;
+}
+
+export function blockAreaStats(areasM2: number[]): { count:number; meanM2:number; medianM2:number; minM2:number; maxM2:number } {
+  const v=areasM2.filter(a=>Number.isFinite(a)&&a>0).sort((a,b)=>a-b);
+  if(!v.length)return {count:0,meanM2:0,medianM2:0,minM2:0,maxM2:0};
+  return {count:v.length,meanM2:v.reduce((a,b)=>a+b,0)/v.length,medianM2:v[Math.floor(v.length/2)],minM2:v[0],maxM2:v[v.length-1]};
+}
+
 /** Join open way segments (e.g. multipolygon members) into closed rings. */
 export function joinWays(ways: LonLat[][]): Ring[] {
   const eq = (a: LonLat, b: LonLat) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;

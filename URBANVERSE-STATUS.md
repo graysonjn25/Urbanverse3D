@@ -1,7 +1,9 @@
 # URBANVERSE 3D — Status report
-**Date:** 14 December 2026 · **Version:** 0.2.1 · **Location:** `Documents\Urbanverse`
+**Date:** 15 December 2026 · **Version:** 0.4.0 · **Location:** `Documents\Urbanverse`
 
 ## Summary
+Update 15 December: implemented Phase 1 search groundwork and initial code foundations across Phases 2–7. The active app offers Photon suggestions, coordinate search, recent searches, search-this-view OSM POI list/tag panel, polygon selection metrics with clipped OSM counts, project JSON import/export/local save, SVG and basic DXF/GeoJSON export. Analysis algorithms and DEM retrieval exist as foundations; they are not all connected to live map layers or print layouts.
+Phase 1 search work is in progress in the local folder. Photon autocomplete is wired with a 300 ms debounce and map-centre bias; decimal/DMS coordinates, category labels and local recent-search storage are included. Build verification remains blocked because npm dependencies could not be installed in this environment.
 The old one-page MapLibre prototype has been rebuilt as a React + TypeScript + CesiumJS platform. The platform
 streams real OpenStreetMap buildings for Dar es Salaam, can show Google's photorealistic textured city mesh once you
 add a key, and has a full planning workspace. Nothing was deployed and no paid API was called.
@@ -37,6 +39,8 @@ Screenshots: `docs/screenshots/`.
 - `VITE_CESIUM_ION_TOKEN`: free tier. Adds real terrain, contours and Cesium OSM Buildings.
 
 ## Known limitations
+- Phase 1 is partial: submit fallback still uses Nominatim, but Nominatim search result detail/address fields and robust retry UX are not yet integrated. “Search this area” POI querying, clustering, map pins and tag-rich search inspector remain to be implemented.
+- Search Phase 1 changes have not passed tests/typecheck/build because `vitest` and `tsc` are unavailable after `npm ci` failed and npm registry DNS resolution failed.
 - OSM buildings are LOD1 blocks with no façade textures. Textured façades come only from Google's mesh.
 - Heights derived from levels assume 3.0 m per storey.
 - `building:part` features are not yet rendered separately, so complex towers appear as one block.

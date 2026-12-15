@@ -18,6 +18,7 @@ import {
 import type { AppConfig } from "../config/env";
 import type { Bookmark } from "../config/cities";
 import { fetchOverpass } from "../data/overpass";
+import type { SearchPoi } from "../data/overpass";
 import { parseOverpass, type AreaFeature, type BuildingFeature, type LineFeature, type AreaLayer } from "../data/osm";
 import {
   densityGrid, haversine, lineLength, pointInPolygon, polygonArea, ringBBox,
@@ -31,7 +32,7 @@ import {
 } from "./styles";
 
 export type BaseMap = "satellite" | "streets" | "dark";
-export type Tool = "select" | "distance" | "area" | "height" | "annotate" | "zone";
+export type Tool = "select" | "distance" | "area" | "height" | "annotate" | "zone" | "select-area";
 export type LayerId =
   | "buildings" | "roads" | "pedestrian" | "landuse" | "green" | "public" | "water"
   | "density" | "zones" | "annotations";
@@ -96,6 +97,7 @@ type Events = {
   cursor: { lon: number; lat: number; h: number | null } | null;
   annotationRequest: { lon: number; lat: number; h: number };
   zoneRequest: { ring: LonLat[] };
+  areaSelection: { ring: LonLat[]; bbox: [number, number, number, number]; areaM2: number; perimeterM: number } | null;
   annotations: Annotation[];
   zones: Zone[];
   imageryError: BaseMap;
@@ -160,6 +162,7 @@ export class CityEngine {
   private toolPoints: Cartesian3[] = [];
   private toolDs = new CustomDataSource("tools");
   private selectionDs = new CustomDataSource("selection");
+  private searchPoiDs = new CustomDataSource("search-pois");
   private annotationDs = new CustomDataSource("annotations");
   private zoneDs = new CustomDataSource("zones");
   private annotations: Annotation[] = [];
@@ -201,6 +204,7 @@ export class CityEngine {
     this.viewer.dataSources.add(this.annotationDs);
     this.viewer.dataSources.add(this.toolDs);
     this.viewer.dataSources.add(this.selectionDs);
+    this.viewer.dataSources.add(this.searchPoiDs);
 
     this.setBaseMap("satellite");
     this.loadSaved();
@@ -441,6 +445,23 @@ export class CityEngine {
     if (!p) return null;
     const g = Cartographic.fromCartesian(p);
     return [CMath.toDegrees(g.longitude), CMath.toDegrees(g.latitude)];
+  }
+  getViewBounds(): { s: number; w: number; n: number; e: number } {
+    const center = this.viewCenter() ?? [0, 0];
+    const height = Math.max(500, this.viewer.camera.positionCartographic.height);
+    const latSpan = Math.min(1, height / 111_000);
+    const lonSpan = Math.min(1, height / (111_000 * Math.max(0.15, Math.cos(center[1] * Math.PI / 180))));
+    return { s: center[1] - latSpan / 2, n: center[1] + latSpan / 2, w: center[0] - lonSpan / 2, e: center[0] + lonSpan / 2 };
+  }
+  showSearchPois(pois: SearchPoi[]) {
+    this.searchPoiDs.entities.removeAll();
+    for (const poi of pois) this.searchPoiDs.entities.add({
+      position: Cartesian3.fromDegrees(poi.lon,poi.lat,0),
+      point: { pixelSize: 8, color: Color.fromCssColorString("#f0c66e"), outlineColor: Color.fromCssColorString("#10151b"), outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+      label: poi.tags.name ? { text: poi.tags.name, font: "11px sans-serif", fillColor: Color.WHITE, outlineColor: Color.BLACK, outlineWidth: 2, style: LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cartesian2(0,-12), scaleByDistance: new NearFarScalar(1000,1,20000,0.2), disableDepthTestDistance: Number.POSITIVE_INFINITY } : undefined,
+      properties: { osmType: poi.type, osmId: poi.id, tags: poi.tags },
+    });
+    this.render();
   }
 
   // ───────────────────────── sun & shadows ─────────────────────────
@@ -1170,7 +1191,7 @@ export class CityEngine {
     const ll = this.toolPoints.map((p) => this.toLonLat(p));
     const m: Measurement = { tool: this.tool as Measurement["tool"], points: ll.length, done };
     if (this.tool === "distance") m.distanceM = lineLength(ll.map((p) => [p[0], p[1]] as LonLat));
-    if (this.tool === "area" || this.tool === "zone") {
+    if (this.tool === "area" || this.tool === "zone" || this.tool === "select-area") {
       m.tool = "area";
       m.areaM2 = ll.length >= 3 ? polygonArea([[...ll.map((p) => [p[0], p[1]] as LonLat), [ll[0][0], ll[0][1]]]]) : 0;
       m.distanceM = ll.length >= 2 ? lineLength([...ll, ll[0]].map((p) => [p[0], p[1]] as LonLat)) : 0;
@@ -1193,6 +1214,17 @@ export class CityEngine {
       }
       this.toolPoints = [];
       this.toolDs.entities.removeAll();
+      return;
+    }
+    if (this.tool === "select-area") {
+      if (this.toolPoints.length >= 3) {
+        const ring = this.toolPoints.map((p) => this.toLonLat(p)).map((p) => [p[0], p[1]] as LonLat);
+        const closed = [...ring, ring[0]];
+        this.emit("areaSelection", { ring: closed, bbox: ringBBox(closed), areaM2: polygonArea([closed]), perimeterM: lineLength(closed) });
+      }
+      this.toolDone = true;
+      this.emitMeasurement(true);
+      this.render();
       return;
     }
     this.toolDone = true;

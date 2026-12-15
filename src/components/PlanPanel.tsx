@@ -30,11 +30,18 @@ interface Props {
   onRemoveAnnotation: (id: string) => void;
   onRemoveZone: (id: string) => void;
   onExport: () => void;
+  onExportDxf: () => void;
+  onExportSvg: (kind: "figure-ground" | "figure-ground-inverse" | "nolli") => void;
+  areaReady: boolean;
+  onSaveProject: () => void;
+  onExportProject: () => void;
+  onImportProject: (file: File) => void;
   sun: SunState;
   onSun: (s: SunState) => void;
 }
 
 const TOOLS: { id: Tool; label: string; icon: string }[] = [
+  { id: "select-area", label: "Select area", icon: "⬚" },
   { id: "select", label: "Inspect", icon: "⌖" },
   { id: "distance", label: "Distance", icon: "↔" },
   { id: "area", label: "Area", icon: "▱" },
@@ -66,7 +73,27 @@ export function PlanPanel(p: Props) {
           {p.tool === "annotate" && "Tap the map to place a planning note."}
           {p.tool === "zone" && "Draw an illustrative zone polygon, then choose its class. Not official zoning."}
           {p.tool === "select" && "Tap a building, land-use area or density cell to inspect it."}
+          {p.tool === "select-area" && "Tap at least three boundary points, then double-click to finish the selected area."}
         </p>
+      </Section>
+
+      <Section title="Selected area — maps & CAD" aside={<Badge p="derived" />}>
+        {!p.areaReady ? (
+          <p className="note">Use <b>Select area</b> above: tap the boundary points, double-click to finish. Real OSM buildings, roads,
+          paths and land use inside it are loaded for export.</p>
+        ) : (
+          <>
+            <div className="btn-row">
+              <button className="btn small" onClick={p.onExportDxf}>DXF for CAD</button>
+              <button className="btn ghost small" onClick={() => p.onExportSvg("figure-ground")}>Figure-ground SVG</button>
+              <button className="btn ghost small" onClick={() => p.onExportSvg("figure-ground-inverse")}>Inverse SVG</button>
+              <button className="btn ghost small" onClick={() => p.onExportSvg("nolli")}>Nolli SVG</button>
+            </div>
+            <p className="note">DXF: local UTM metres, origin at the area's south-west corner. Layers: BUILDINGS (3D thickness from OSM
+            height or floors × 3 m), BUILDINGS_HEIGHT_UNKNOWN (flat), ROADS_*, PATHS_*, land-use/green/water. Nolli is approximate:
+            public interiors are inferred from OSM tags.</p>
+          </>
+        )}
       </Section>
 
       <Section title="Layers">
@@ -189,6 +216,7 @@ export function PlanPanel(p: Props) {
       )}
 
       <Section title="Planning annotations" aside={<button className="link" onClick={p.onExport}>Export GeoJSON</button>}>
+        <div className="btn-row"><button className="btn ghost small" onClick={p.onSaveProject}>Save project</button><button className="btn ghost small" onClick={p.onExportProject}>Export project JSON</button><label className="btn ghost small">Import<input type="file" accept="application/json,.json" hidden onChange={e=>{const f=e.target.files?.[0];if(f)p.onImportProject(f);e.currentTarget.value="";}} /></label></div>
         {!p.zones.length && !p.annotations.length && <p className="note">None yet. Use the Note and Zone tools. Saved on this device.</p>}
         <ul className="list">
           {p.zones.map((z) => (

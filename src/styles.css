@@ -69,6 +69,13 @@ code { font-family: var(--mono); font-size: 0.92em; background: rgba(255,255,255
 .result-msg { padding: 10px; font-size: 13px; color: var(--muted); }
 .result-msg.err { color: var(--danger); }
 .result-src { font-size: 10.5px; color: var(--faint); padding: 6px 10px 2px; text-transform: uppercase; letter-spacing: .08em; }
+.area-search { margin-left: 6px; border: 1px solid var(--line-2); background: var(--panel-solid); border-radius: 0 10px 10px 0; padding: 0 10px; font-size: 11px; white-space: nowrap; }
+.poi-results { position: absolute; z-index: 24; top: 82px; right: 12px; width: min(420px, calc(100vw - 24px)); max-height: min(70vh, 620px); }
+.poi-inspector { border-top: 1px solid var(--line-2); padding: 10px; max-height: 260px; overflow: auto; }
+.poi-inspector h3 { margin: 4px 0 8px; font-size: 14px; }
+.poi-inspector a { color: var(--gold-2); font-size: 12px; }
+.poi-tag { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 11px; border-bottom: 1px solid var(--line); }
+.poi-tag b { color: var(--muted); }
 .modes { display: flex; background: rgba(255,255,255,.04); border: 1px solid var(--line-2); border-radius: 10px; padding: 3px; margin-left: auto; }
 .modes button { border: 0; background: none; padding: 7px 16px; border-radius: 8px; font-weight: 600; font-size: 13px; color: var(--muted); }
 .modes button.on { background: var(--text); color: var(--bg); }

@@ -3,7 +3,11 @@ import { CityEngine, type Annotation, type BaseMap, type EngineStatus, type Laye
 import type { BuildingColorMode, ZoneClass } from "./cesium/styles";
 import { cities, defaultCity } from "./config/cities";
 import { clearConfig, loadConfig, saveConfig } from "./config/env";
-import { searchGoogle, searchNominatim, type SearchResult } from "./data/geocode";
+import { parseCoordinates, searchGoogle, searchNominatim, searchPhoton, type SearchResult } from "./data/geocode";
+import { fetchAreaElements, searchPois } from "./data/overpass";
+import { parseOverpass } from "./data/osm";
+import { areaToDxf, areaToSvg, type AreaData, type MapKind } from "./analysis/areaExport";
+import { parseProject, saveProject, type UrbanverseProject } from "./analysis/project";
 import { formatArea, polygonArea, type LonLat } from "./lib/geo";
 import { TopBar } from "./components/TopBar";
 import { ExplorePanel } from "./components/ExplorePanel";
@@ -25,6 +29,9 @@ export default function App() {
 
   const [status, setStatus] = useState<EngineStatus>({ osm: "idle", photoreal: "off", terrain: "ellipsoid", ionBuildings: "off" });
   const [selection, setSelection] = useState<Selection>(null);
+  const [areaSelection, setAreaSelection] = useState<{ ring: LonLat[]; bbox: [number, number, number, number]; areaM2: number; perimeterM: number } | null>(null);
+  const [areaData, setAreaData] = useState<AreaData | null>(null);
+  const [areaLoad, setAreaLoad] = useState<{ buildings: number; roads: number; areas: number; pois: number; busy: boolean; error?: string } | null>(null);
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [cursor, setCursor] = useState<{ lon: number; lat: number; h: number | null } | null>(null);
@@ -70,6 +77,16 @@ export default function App() {
       e.on("zones", setZones),
       e.on("annotationRequest", setAnnReq),
       e.on("zoneRequest", setZoneReq),
+      e.on("areaSelection", (a) => {
+        if (!a) { setAreaSelection(null); setAreaLoad(null); setAreaData(null); return; }
+        setAreaSelection(a); setAreaData(null); setAreaLoad({buildings:0,roads:0,areas:0,pois:0,busy:true});
+        void fetchAreaElements(config.overpassUrl,a.ring).then(elements => {
+          const parsed=parseOverpass({elements});
+          setAreaData({ ...parsed, ring: a.ring });
+          const pois=elements.filter(el=>el.type==="node" && el.tags && ["amenity","shop","tourism","office","leisure","public_transport"].some(k=>el.tags?.[k])).length;
+          setAreaLoad({buildings:parsed.buildings.length,roads:parsed.lines.filter(l=>l.kind==="road").length,areas:parsed.areas.length,pois,busy:false});
+        }).catch(err=>setAreaLoad({buildings:0,roads:0,areas:0,pois:0,busy:false,error:(err as Error).message}));
+      }),
       e.on("imageryError", (k) => {
         if (k === "satellite") setBaseMap("streets");
         setImageryNote(`${k === "satellite" ? "Satellite (Esri)" : k === "streets" ? "OSM street" : "CARTO"} imagery could not be reached${k === "satellite" ? " — switched to streets" : ""}.`);
@@ -97,11 +114,23 @@ export default function App() {
 
   const onSearch = useCallback(
     async (q: string): Promise<SearchResult[]> => {
+      const coords = parseCoordinates(q);
+      if (coords) return [coords];
       if (photoreal && config.googleMapsApiKey) return searchGoogle(config.googleMapsApiKey, q, city.bbox);
       return searchNominatim(config.nominatimUrl, q, city.bbox);
     },
     [photoreal, config, city],
   );
+  const onSuggest = useCallback(async (q: string, signal: AbortSignal) => {
+    const coords = parseCoordinates(q);
+    return coords ? [coords] : searchPhoton(q, [city.home.lon, city.home.lat], signal);
+  }, [city]);
+  const onSearchArea = useCallback(async () => {
+    if(!engine)return [];
+    const pois=await searchPois(config.overpassUrl,engine.getViewBounds());
+    engine.showSearchPois(pois);
+    return pois;
+  }, [engine, config]);
 
   const onPick = (r: SearchResult) => {
     if (!engine) return;
@@ -145,6 +174,33 @@ export default function App() {
     URL.revokeObjectURL(a.href);
   };
 
+  const download = (text: string, type: string, name: string) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const needArea = () => {
+    if (areaData) return true;
+    setImageryNote("Select an area first: Plan → Tools → Select area, tap the boundary, double-click to finish.");
+    return false;
+  };
+  const stamp = () => new Date().toISOString().slice(0, 10);
+  const exportDxf = () => {
+    if (!needArea()) return;
+    const { dxf, zone } = areaToDxf(areaData!);
+    download(dxf, "application/dxf", `urbanverse_${city.id}_${stamp()}_${zone.replace(" ", "")}.dxf`);
+  };
+  const exportSvg = (kind: MapKind = "figure-ground") => {
+    if (!needArea()) return;
+    download(areaToSvg(areaData!, kind, {}, `Urbanverse · ${city.name}`), "image/svg+xml", `urbanverse_${city.id}_${stamp()}_${kind}.svg`);
+  };
+  const projectSnapshot = (): UrbanverseProject => ({ version:1,savedAt:new Date().toISOString(),name:`Urbanverse ${city.name}`,layers:layers ?? {},annotations,zones,selection:areaSelection });
+  const saveLocalProject = () => saveProject(projectSnapshot());
+  const exportProject = () => { const blob=new Blob([JSON.stringify(projectSnapshot(),null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`urbanverse_${city.id}_project.json`;a.click();URL.revokeObjectURL(a.href); };
+  const importProject = (file: File) => { void file.text().then(text=>{ const p=parseProject(text); for(const [key,value] of Object.entries(p.layers)) engine?.setLayer(key as LayerId,value); setLayers(p.layers as Record<LayerId,boolean>); setAnnotations(p.annotations as Annotation[]); setZones(p.zones as Zone[]); p.annotations.forEach(a=>engine?.addAnnotation(a as Omit<Annotation,"id"|"created">)); p.zones.forEach(z=>engine?.addZone(z as Omit<Zone,"id"|"created">)); }); };
+
   const searchSource = photoreal && config.googleMapsApiKey ? "Google Geocoding" : "OpenStreetMap Nominatim";
 
   return (
@@ -158,7 +214,7 @@ export default function App() {
           setPanelOpen(true);
           if (m === "explore" && tool !== "select") onTool("select");
         }}
-        onSearch={onSearch} onPick={onPick} searchSource={searchSource}
+        onSearch={onSearch} onSuggest={onSuggest} onSearchArea={onSearchArea} onPick={onPick} searchSource={searchSource}
         onSettings={() => setDialog("settings")} onAbout={() => setDialog("about")}
       />
 
@@ -199,6 +255,12 @@ export default function App() {
                 onRemoveAnnotation={(id) => engine?.removeAnnotation(id)}
                 onRemoveZone={(id) => engine?.removeZone(id)}
                 onExport={exportGeoJSON}
+                onExportDxf={exportDxf}
+                onExportSvg={exportSvg}
+                areaReady={!!areaData}
+                onSaveProject={saveLocalProject}
+                onExportProject={exportProject}
+                onImportProject={importProject}
                 sun={sun} onSun={setSun}
               />
             )
@@ -231,6 +293,7 @@ export default function App() {
       {imageryNote && (
         <div className="toast" role="status" onClick={() => setImageryNote(null)}>{imageryNote} <b>×</b></div>
       )}
+      {areaSelection && <div className="toast area-summary" role="status"><button className="close" onClick={() => {setAreaSelection(null);setAreaLoad(null);setAreaData(null);}} aria-label="Clear area selection">×</button><b>Selected area · Derived</b><div>{(areaSelection.areaM2 / 10_000).toFixed(2)} ha · {(areaSelection.perimeterM / 1000).toFixed(2)} km perimeter</div><small>Bounds: {areaSelection.bbox.map(n => n.toFixed(5)).join(", ")}</small>{areaLoad?.busy ? <div>Loading OSM selection…</div> : areaLoad?.error ? <div className="err">{areaLoad.error}</div> : areaLoad && <small>{areaLoad.buildings} buildings · {areaLoad.roads} roads · {areaLoad.areas} areas · {areaLoad.pois} POIs</small>}</div>}
       <StatusBar status={status} cursor={cursor} />
 
       {dialog === "settings" && (
